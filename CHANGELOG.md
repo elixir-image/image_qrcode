@@ -12,6 +12,10 @@
 
 * Precompiled NIF artefacts for NIF 2.18 (OTP 29) alongside NIF 2.17 (OTP 26–28), for every Linux and macOS target.
 
+### Fixed
+
+* The README and the v0.1.0 notes no longer claim Windows support, which was never built. Windows waits on a Windows build of `:vix`.
+
 ## [0.1.0] 2026-05-02
 
 ### Initial release
@@ -22,4 +26,4 @@
 
 * NIF binding implemented over the vendored [nayuki/QR-Code-generator](https://github.com/nayuki/QR-Code-generator) (encoder, MIT) and [dlbeer/quirc](https://github.com/dlbeer/quirc) (decoder, ISC) C libraries. Both encoder and decoder run on dirty CPU schedulers and are safe under concurrent invocation.
 
-* Precompiled NIF artefacts published for Linux (gnu/musl × x86_64/aarch64/ armv7), macOS (x86_64/arm64) and Windows (x86_64) via `cc_precompiler`.
+* Precompiled NIF artefacts published for Linux (gnu/musl × x86_64/aarch64/ armv7) and macOS (x86_64/arm64) via `cc_precompiler`.

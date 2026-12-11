@@ -33,7 +33,8 @@ common targets, so no C toolchain is required on:
 
 * macOS (x86_64, arm64)
 * Linux x86_64, aarch64 (gnu and musl), armv7-gnu
-* Windows x86_64 (MSVC)
+
+Windows is not supported: `:vix` has no Windows build (see [vix issue #79](https://github.com/akash-akya/vix/issues/79)), so `image_qrcode` cannot be compiled there until it does.
 
 On any other target, or if the precompiled artefact download fails, `mix
 deps.compile` falls back to building from the vendored sources. In that case
