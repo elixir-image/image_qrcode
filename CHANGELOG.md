@@ -8,6 +8,10 @@
 
 * `image_qrcode` now depends on `image ~> 1.0`, which defines `Image.Error`. Unknown options, malformed option lists, non-string text and non-image input now return errors instead of being ignored or raising `FunctionClauseError`.
 
+### Added
+
+* Precompiled NIF artefacts for NIF 2.18 (OTP 29) alongside NIF 2.17 (OTP 26–28), for every Linux and macOS target.
+
 ## [0.1.0] 2026-05-02
 
 ### Initial release

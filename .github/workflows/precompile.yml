@@ -14,21 +14,40 @@ permissions:
 
 jobs:
   linux:
+    name: Linux (NIF ${{ matrix.nif }})
     runs-on: ubuntu-latest
     env:
       MIX_ENV: prod
-    # One job per NIF ABI shipped: currently OTP 26, 27, and 28 all expose
-    # NIF 2.17, so a single OTP 28 / Elixir 1.19 build covers everything we
-    # ship today. When a future OTP bumps the NIF ABI to 2.18, add a second
-    # matrix entry pinned to that OTP and update mix.exs's
-    # make_precompiler_nif_versions accordingly.
+    # One job per NIF ABI shipped, each pinned to the latest OTP that emits
+    # it: OTP 26, 27 and 28 expose NIF 2.17 and OTP 29 exposes 2.18.
+    # `mix elixir_make.precompile` builds only for the running OTP's NIF
+    # version, and the artefact filenames carry it, so the jobs never upload
+    # the same asset. Never add a second OTP that emits an ABI already listed:
+    # the jobs would race on the release upload. Keep this list in step with
+    # make_precompiler_nif_versions in mix.exs and the macos job below.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - nif: "2.17"
+            otp: "28.5.0.10"
+            elixir: "1.20.5-otp-28"
+          - nif: "2.18"
+            otp: "29.2"
+            elixir: "1.20.5-otp-29"
     steps:
       - uses: actions/checkout@v7
 
       - uses: erlef/setup-beam@v1
         with:
-          otp-version: "28.x"
-          elixir-version: "1.19.x"
+          otp-version: ${{ matrix.otp }}
+          elixir-version: ${{ matrix.elixir }}
+
+      - name: Verify NIF version
+        run: |
+          actual="$(erl -noshell -eval 'io:format("~s", [erlang:system_info(nif_version)]), halt().')"
+          [ "$actual" = "${{ matrix.nif }}" ] \
+            || { echo "::error::OTP ${{ matrix.otp }} exposes NIF $actual, expected ${{ matrix.nif }}"; exit 1; }
 
       # taiki-e/setup-cross-toolchain-action pulls a prebuilt musl toolchain
       # from ghcr.io/taiki-e/rust-cross-toolchain, sidestepping musl.cc which
@@ -79,21 +98,34 @@ jobs:
           files: cache/image_qrcode-*.tar.gz
 
   macos:
+    name: macOS (NIF ${{ matrix.nif }})
     runs-on: macos-latest
     env:
       MIX_ENV: prod
-    # One job per NIF ABI shipped: currently OTP 26, 27, and 28 all expose
-    # NIF 2.17, so a single OTP 28 / Elixir 1.19 build covers everything we
-    # ship today. When a future OTP bumps the NIF ABI to 2.18, add a second
-    # matrix entry pinned to that OTP and update mix.exs's
-    # make_precompiler_nif_versions accordingly.
+    # One job per NIF ABI shipped; see the comment on the linux job.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - nif: "2.17"
+            otp: "28.5.0.10"
+            elixir: "1.20.5-otp-28"
+          - nif: "2.18"
+            otp: "29.2"
+            elixir: "1.20.5-otp-29"
     steps:
       - uses: actions/checkout@v7
 
       - uses: erlef/setup-beam@v1
         with:
-          otp-version: "28.x"
-          elixir-version: "1.19.x"
+          otp-version: ${{ matrix.otp }}
+          elixir-version: ${{ matrix.elixir }}
+
+      - name: Verify NIF version
+        run: |
+          actual="$(erl -noshell -eval 'io:format("~s", [erlang:system_info(nif_version)]), halt().')"
+          [ "$actual" = "${{ matrix.nif }}" ] \
+            || { echo "::error::OTP ${{ matrix.otp }} exposes NIF $actual, expected ${{ matrix.nif }}"; exit 1; }
 
       - run: mix deps.get
 
