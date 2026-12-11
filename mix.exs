@@ -46,8 +46,9 @@ defmodule ImageQRCode.MixProject do
       {:vix, "~> 0.44"},
       {:elixir_make, "~> 0.8", runtime: false},
       {:cc_precompiler, "~> 0.1", runtime: false},
-      {:ex_doc, "~> 0.34", only: :dev, runtime: false},
-      {:dialyxir, "~> 1.4", only: [:dev, :test], runtime: false}
+      {:ex_doc, "~> 0.34", only: [:dev, :release], runtime: false},
+      {:dialyxir, "~> 1.4", only: [:dev, :test], runtime: false},
+      {:credo, "~> 1.7", only: [:dev, :test], runtime: false}
     ]
   end
 
@@ -110,7 +111,6 @@ defmodule ImageQRCode.MixProject do
         "CHANGELOG.md",
         "LICENSE"
       ],
-      formatters: ["html"],
       skip_undefined_reference_warnings_on: ["CHANGELOG.md"]
     ]
   end
