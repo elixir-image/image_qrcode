@@ -21,15 +21,97 @@ defmodule Image.QRCodeTest do
 
     test "honours version_max overflow" do
       huge = String.duplicate("x", 5_000)
-      assert {:error, :encode_failed} = Image.QRCode.encode(huge, version_max: 5)
+
+      assert {:error, %Image.Error{reason: :data_too_long, operation: :encode} = error} =
+               Image.QRCode.encode(huge, version_max: 5)
+
+      assert error.message =~ "version 5 or smaller"
     end
 
-    test "rejects invalid ecc level" do
-      assert {:error, {:invalid_ecc, :bogus}} = Image.QRCode.encode("hi", ecc: :bogus)
+    test "accepts every option at a valid value" do
+      options = [
+        ecc: :high,
+        version_min: 2,
+        version_max: 10,
+        mask: 3,
+        boost_ecc: false,
+        scale: 2,
+        quiet: 0
+      ]
+
+      assert {:ok, %Vimage{}} = Image.QRCode.encode("HELLO", options)
+    end
+  end
+
+  describe "encode/2 errors" do
+    @invalid_options [
+      ecc: :bogus,
+      ecc: nil,
+      version_min: 0,
+      version_min: 41,
+      version_min: "1",
+      version_max: 0,
+      version_max: 41,
+      mask: 8,
+      mask: -1,
+      mask: :none,
+      boost_ecc: nil,
+      boost_ecc: "true",
+      scale: 0,
+      scale: -1,
+      scale: 1.5,
+      quiet: -1,
+      quiet: nil
+    ]
+
+    for {key, value} <- @invalid_options do
+      test "rejects #{inspect(key)}: #{inspect(value)}" do
+        key = unquote(key)
+        value = unquote(Macro.escape(value))
+
+        assert {:error, %Image.Error{reason: :invalid_option, operation: :encode} = error} =
+                 Image.QRCode.encode("hi", [{key, value}])
+
+        assert error.value == {key, value}
+        assert error.message =~ "Invalid option #{inspect(key)}"
+      end
     end
 
-    test "rejects invalid scale" do
-      assert {:error, {:invalid_render, 0, 4}} = Image.QRCode.encode("hi", scale: 0)
+    test "rejects version_min greater than version_max" do
+      assert {:error, %Image.Error{reason: :invalid_option, value: {:version_max, 3}} = error} =
+               Image.QRCode.encode("hi", version_min: 5, version_max: 3)
+
+      assert error.message =~ "less than :version_min 5"
+    end
+
+    test "rejects an unknown option" do
+      assert {:error, %Image.Error{reason: :invalid_option, value: {:colour, :red}} = error} =
+               Image.QRCode.encode("hi", colour: :red)
+
+      assert error.message =~ "Unknown option :colour"
+    end
+
+    test "rejects options that are not a keyword list" do
+      assert {:error, %Image.Error{reason: :invalid_option, value: :bogus}} =
+               Image.QRCode.encode("hi", :bogus)
+
+      assert {:error, %Image.Error{reason: :invalid_option, value: 1}} =
+               Image.QRCode.encode("hi", [1, 2])
+
+      assert {:error, %Image.Error{reason: :invalid_option, value: {"ecc", :low}}} =
+               Image.QRCode.encode("hi", [{"ecc", :low}])
+    end
+
+    test "rejects text that is not a string" do
+      for text <- [nil, :hello, 123, ~c"hello", %{}] do
+        assert {:error, %Image.Error{reason: :invalid_argument, operation: :encode, value: ^text}} =
+                 Image.QRCode.encode(text)
+      end
+    end
+
+    test "every error is an exception that can be raised" do
+      assert {:error, error} = Image.QRCode.encode("hi", ecc: :bogus)
+      assert_raise Image.Error, ~r/Invalid option :ecc/, fn -> raise error end
     end
   end
 
@@ -60,6 +142,14 @@ defmodule Image.QRCodeTest do
                )
 
       assert {:ok, []} = Image.QRCode.decode(blank)
+    end
+
+    test "rejects a value that is not an image" do
+      for value <- [nil, "image.png", :image, 1, %{}] do
+        assert {:error,
+                %Image.Error{reason: :invalid_argument, operation: :decode, value: ^value}} =
+                 Image.QRCode.decode(value)
+      end
     end
   end
 end

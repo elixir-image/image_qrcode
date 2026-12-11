@@ -35,3 +35,6 @@ priv/*.dylib
 # (listed in package.files) but never committed.
 checksum.exs
 
+
+# Per-session Claude context, never committed.
+CLAUDE.local.md

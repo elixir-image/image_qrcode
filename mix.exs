@@ -42,7 +42,8 @@ defmodule ImageQRCode.MixProject do
 
   defp deps do
     [
-      {:vix, "~> 0.27"},
+      {:image, "~> 1.0"},
+      {:vix, "~> 0.44"},
       {:elixir_make, "~> 0.8", runtime: false},
       {:cc_precompiler, "~> 0.1", runtime: false},
       {:ex_doc, "~> 0.34", only: :dev, runtime: false},

@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.2.0] — Unreleased
+
+### Breaking changes
+
+* `Image.QRCode.encode/2` and `Image.QRCode.decode/1` return `{:error, %Image.Error{}}` in place of bare atoms and tuples. Reasons are `:invalid_option` (with the `{option, value}` pair in `:value`), `:invalid_argument` and `:data_too_long` (formerly `:encode_failed`).
+
+* `image_qrcode` now depends on `image ~> 1.0`, which defines `Image.Error`. Unknown options, malformed option lists, non-string text and non-image input now return errors instead of being ignored or raising `FunctionClauseError`.
+
 ## [0.1.0] 2026-05-02
 
 ### Initial release

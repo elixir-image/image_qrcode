@@ -19,6 +19,29 @@ defmodule Image.QRCode do
   @ecc_levels %{low: 0, medium: 1, quartile: 2, high: 3}
   @valid_ecc Map.keys(@ecc_levels)
 
+  @default_options [
+    ecc: :medium,
+    version_min: 1,
+    version_max: 40,
+    mask: :auto,
+    boost_ecc: true,
+    scale: 4,
+    quiet: 4
+  ]
+
+  @known_options Keyword.keys(@default_options)
+
+  # What each option accepts, for the message of an :invalid_option error.
+  @expected_values %{
+    ecc: "one of :low, :medium, :quartile or :high",
+    version_min: "an integer in 1..40",
+    version_max: "an integer in 1..40",
+    mask: ":auto or an integer in 0..7",
+    boost_ecc: "a boolean",
+    scale: "a positive integer",
+    quiet: "a non-negative integer"
+  }
+
   @typedoc "Error correction level."
   @type ecc :: :low | :medium | :quartile | :high
 
@@ -71,8 +94,18 @@ defmodule Image.QRCode do
   * `{:ok, image}` where `image` is a single-band 8-bit `t:Vix.Vips.Image.t/0`
     with `0` for dark modules and `255` for light modules.
 
-  * `{:error, reason}` on encoding failure (typically `:encode_failed` when
-    the input does not fit `version_max` at the requested ECC).
+  * `{:error, %Image.Error{reason: :data_too_long}}` when `text` does not
+    fit in a QR code of `:version_max` at the requested ECC level, or
+
+  * `{:error, %Image.Error{reason: :invalid_option}}` when an option is
+    unknown or its value is invalid; `:value` holds the `{option, value}`
+    pair, or
+
+  * `{:error, %Image.Error{reason: :invalid_argument}}` when `text` is not
+    a string, or
+
+  * `{:error, %Image.Error{}}` with another reason when the NIF or libvips
+    fails.
 
   ### Examples
 
@@ -80,30 +113,43 @@ defmodule Image.QRCode do
       iex> Vix.Vips.Image.bands(image)
       1
 
-      iex> Image.QRCode.encode(String.duplicate("x", 10_000), version_max: 5)
-      {:error, :encode_failed}
+      iex> {:error, %Image.Error{reason: :data_too_long}} =
+      ...>   Image.QRCode.encode(String.duplicate("x", 10_000), version_max: 5)
+
+      iex> {:error, %Image.Error{reason: :invalid_option, value: {:ecc, :bogus}}} =
+      ...>   Image.QRCode.encode("HELLO", ecc: :bogus)
 
   """
-  @spec encode(String.t(), keyword()) :: {:ok, Vimage.t()} | {:error, term()}
-  def encode(text, options \\ []) when is_binary(text) and is_list(options) do
-    ecc = Keyword.get(options, :ecc, :medium)
-    version_min = Keyword.get(options, :version_min, 1)
-    version_max = Keyword.get(options, :version_max, 40)
-    mask = Keyword.get(options, :mask, :auto)
-    boost_ecc = Keyword.get(options, :boost_ecc, true)
-    scale = Keyword.get(options, :scale, 4)
-    quiet = Keyword.get(options, :quiet, 4)
+  @spec encode(String.t(), keyword()) :: {:ok, Vimage.t()} | {:error, Image.Error.t()}
+  def encode(text, options \\ [])
 
-    with {:ok, ecc_int} <- ecc_to_int(ecc),
-         {:ok, mask_int} <- mask_to_int(mask),
-         :ok <- validate_version(version_min, version_max),
-         :ok <- validate_render(scale, quiet),
-         {:ok, size, modules} <-
-           Nif.encode(text, ecc_int, version_min, version_max, mask_int, bool_to_int(boost_ecc)) do
-      buffer = render_grayscale(modules, size, scale, quiet)
-      side = (size + 2 * quiet) * scale
-      Vimage.new_from_binary(buffer, side, side, 1, :VIPS_FORMAT_UCHAR)
+  def encode(text, options) when is_binary(text) and is_list(options) do
+    with :ok <- validate_options(options),
+         options = Keyword.merge(@default_options, options),
+         :ok <- validate_version_range(options[:version_min], options[:version_max]),
+         {:ok, size, modules} <- nif_encode(text, options) do
+      render(modules, size, options[:scale], options[:quiet])
     end
+  end
+
+  def encode(text, options) when is_binary(text) do
+    {:error,
+     %Image.Error{
+       reason: :invalid_option,
+       operation: :encode,
+       value: options,
+       message: "Options must be a keyword list, got: #{inspect(options)}"
+     }}
+  end
+
+  def encode(text, _options) do
+    {:error,
+     %Image.Error{
+       reason: :invalid_argument,
+       operation: :encode,
+       value: text,
+       message: "The text to encode must be a string, got: #{inspect(text)}"
+     }}
   end
 
   @doc """
@@ -122,37 +168,63 @@ defmodule Image.QRCode do
   * `{:ok, decoded}` where `decoded` is a list of `t:decoded/0` maps. The
     list is empty when no codes are detected.
 
-  * `{:error, reason}` on internal failure.
+  * `{:error, %Image.Error{}}` when `image` is not a `t:Vix.Vips.Image.t/0`
+    (reason `:invalid_argument`), or when libvips or the decoder fails.
 
   ### Examples
 
       iex> {:ok, image} = Image.QRCode.encode("HELLO")
       iex> {:ok, [%{payload: "HELLO"}]} = Image.QRCode.decode(image)
 
+      iex> {:error, %Image.Error{reason: :invalid_argument}} = Image.QRCode.decode(nil)
+
   """
-  @spec decode(Vimage.t()) :: {:ok, [decoded()]} | {:error, term()}
+  @spec decode(Vimage.t()) :: {:ok, [decoded()]} | {:error, Image.Error.t()}
   def decode(%Vimage{} = image) do
     with {:ok, buffer, width, height} <- to_grayscale_buffer(image) do
-      Nif.decode(buffer, width, height)
+      nif_decode(buffer, width, height)
     end
+  end
+
+  def decode(other) do
+    {:error,
+     %Image.Error{
+       reason: :invalid_argument,
+       operation: :decode,
+       value: other,
+       message: "Expected a Vix.Vips.Image.t(), got: #{inspect(other)}"
+     }}
   end
 
   ## Internal
 
   defp to_grayscale_buffer(%Vimage{} = image) do
-    with {:ok, gray} <- Operation.colourspace(image, :VIPS_INTERPRETATION_B_W),
-         {:ok, gray} <- ensure_single_band(gray),
-         {:ok, gray} <- Operation.cast(gray, :VIPS_FORMAT_UCHAR),
-         {:ok, bytes} <- Vimage.write_to_binary(gray) do
-      {:ok, bytes, Vimage.width(gray), Vimage.height(gray)}
-    end
+    result =
+      with {:ok, gray} <- Operation.colourspace(image, :VIPS_INTERPRETATION_B_W),
+           {:ok, gray} <- ensure_single_band(gray),
+           {:ok, gray} <- Operation.cast(gray, :VIPS_FORMAT_UCHAR),
+           {:ok, bytes} <- Vimage.write_to_binary(gray) do
+        {:ok, bytes, Vimage.width(gray), Vimage.height(gray)}
+      end
+
+    wrap_error(result, :decode)
   end
 
   defp ensure_single_band(%Vimage{} = image) do
-    case Vimage.bands(image) do
-      1 -> {:ok, image}
-      _ -> Operation.extract_band(image, 0, n: 1)
+    if Vimage.bands(image) == 1 do
+      {:ok, image}
+    else
+      Operation.extract_band(image, 0, n: 1)
     end
+  end
+
+  defp render(modules, size, scale, quiet) do
+    buffer = render_grayscale(modules, size, scale, quiet)
+    side = (size + 2 * quiet) * scale
+
+    buffer
+    |> Vimage.new_from_binary(side, side, 1, :VIPS_FORMAT_UCHAR)
+    |> wrap_error(:encode)
   end
 
   defp render_grayscale(modules, size, scale, quiet) do
@@ -171,25 +243,164 @@ defmodule Image.QRCode do
     end
   end
 
-  defp ecc_to_int(level) when level in @valid_ecc, do: {:ok, Map.fetch!(@ecc_levels, level)}
-  defp ecc_to_int(other), do: {:error, {:invalid_ecc, other}}
+  defp validate_options([]) do
+    :ok
+  end
 
-  defp mask_to_int(:auto), do: {:ok, -1}
-  defp mask_to_int(m) when is_integer(m) and m in 0..7, do: {:ok, m}
-  defp mask_to_int(other), do: {:error, {:invalid_mask, other}}
+  defp validate_options([{key, value} | rest]) when key in @known_options do
+    with :ok <- validate_option(key, value) do
+      validate_options(rest)
+    end
+  end
 
-  defp validate_version(min, max)
-       when is_integer(min) and is_integer(max) and min in 1..40 and max in 1..40 and min <= max,
-       do: :ok
+  defp validate_options([{key, value} | _rest]) when is_atom(key) do
+    {:error,
+     %Image.Error{
+       reason: :invalid_option,
+       operation: :encode,
+       value: {key, value},
+       message: "Unknown option #{inspect(key)}. Valid options are #{inspect(@known_options)}"
+     }}
+  end
 
-  defp validate_version(min, max), do: {:error, {:invalid_version, min, max}}
+  defp validate_options([element | _rest]) do
+    {:error,
+     %Image.Error{
+       reason: :invalid_option,
+       operation: :encode,
+       value: element,
+       message: "Options must be a keyword list, found: #{inspect(element)}"
+     }}
+  end
 
-  defp validate_render(scale, quiet)
-       when is_integer(scale) and scale > 0 and is_integer(quiet) and quiet >= 0,
-       do: :ok
+  defp validate_option(:ecc, value) when value in @valid_ecc do
+    :ok
+  end
 
-  defp validate_render(scale, quiet), do: {:error, {:invalid_render, scale, quiet}}
+  defp validate_option(key, value)
+       when key in [:version_min, :version_max] and is_integer(value) and value in 1..40 do
+    :ok
+  end
 
-  defp bool_to_int(true), do: 1
-  defp bool_to_int(false), do: 0
+  defp validate_option(:mask, value)
+       when value == :auto or (is_integer(value) and value in 0..7) do
+    :ok
+  end
+
+  defp validate_option(:boost_ecc, value) when is_boolean(value) do
+    :ok
+  end
+
+  defp validate_option(:scale, value) when is_integer(value) and value > 0 do
+    :ok
+  end
+
+  defp validate_option(:quiet, value) when is_integer(value) and value >= 0 do
+    :ok
+  end
+
+  defp validate_option(key, value) do
+    {:error,
+     %Image.Error{
+       reason: :invalid_option,
+       operation: :encode,
+       value: {key, value},
+       message:
+         "Invalid option #{inspect(key)}: #{inspect(value)}. " <>
+           "Expected #{Map.fetch!(@expected_values, key)}"
+     }}
+  end
+
+  defp validate_version_range(version_min, version_max) when version_min <= version_max do
+    :ok
+  end
+
+  defp validate_version_range(version_min, version_max) do
+    {:error,
+     %Image.Error{
+       reason: :invalid_option,
+       operation: :encode,
+       value: {:version_max, version_max},
+       message:
+         "Invalid option :version_max: #{version_max} is less than :version_min #{version_min}"
+     }}
+  end
+
+  defp nif_encode(text, options) do
+    ecc = Map.fetch!(@ecc_levels, options[:ecc])
+    mask = mask_to_int(options[:mask])
+    boost_ecc = bool_to_int(options[:boost_ecc])
+    version_min = options[:version_min]
+    version_max = options[:version_max]
+
+    case Nif.encode(text, ecc, version_min, version_max, mask, boost_ecc) do
+      {:ok, size, modules} ->
+        {:ok, size, modules}
+
+      {:error, :encode_failed} ->
+        {:error,
+         %Image.Error{
+           reason: :data_too_long,
+           operation: :encode,
+           value: text,
+           message:
+             "The text does not fit in a QR code of version #{version_max} or smaller " <>
+               "at error correction level #{inspect(options[:ecc])}"
+         }}
+
+      {:error, reason} ->
+        {:error, nif_error(reason, :encode)}
+    end
+  end
+
+  defp nif_decode(buffer, width, height) do
+    case Nif.decode(buffer, width, height) do
+      {:ok, decoded} -> {:ok, decoded}
+      {:error, reason} -> {:error, nif_error(reason, :decode)}
+    end
+  end
+
+  defp nif_error(:alloc_failed, operation) do
+    %Image.Error{
+      reason: :alloc_failed,
+      operation: operation,
+      message: "Memory allocation failed in the QR code NIF"
+    }
+  end
+
+  defp nif_error(:invalid_size, operation) do
+    %Image.Error{
+      reason: :invalid_size,
+      operation: operation,
+      message: "The grayscale buffer size does not match the image dimensions"
+    }
+  end
+
+  defp nif_error(reason, operation) do
+    Image.Error.wrap(reason, operation: operation)
+  end
+
+  defp wrap_error({:error, raw}, operation) do
+    {:error, Image.Error.wrap(raw, operation: operation)}
+  end
+
+  defp wrap_error(result, _operation) do
+    result
+  end
+
+  defp mask_to_int(:auto) do
+    -1
+  end
+
+  defp mask_to_int(mask) do
+    mask
+  end
+
+  defp bool_to_int(true) do
+    1
+  end
+
+  defp bool_to_int(false) do
+    0
+  end
 end
