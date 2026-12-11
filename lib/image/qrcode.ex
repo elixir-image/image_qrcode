@@ -10,6 +10,11 @@ defmodule Image.QRCode do
   Conversion to and from the raw module/grayscale buffers required by the
   underlying C libraries is performed implicitly.
 
+  The primary API is `encode/2` and `decode/1`. Both return `{:ok, value}`
+  or `{:error, %Image.Error{}}`; match on the error's `:reason`
+  (`:invalid_option`, `:invalid_argument`, `:data_too_long`, …) rather than
+  its message.
+
   """
 
   alias Image.QRCode.Nif
@@ -31,6 +36,15 @@ defmodule Image.QRCode do
 
   @known_options Keyword.keys(@default_options)
 
+  # quirc reports the ECC level as the two format-information bits of the
+  # QR specification (M=0, L=1, H=2, Q=3), which is not the order used for
+  # the :ecc option of encode/2.
+  @decoded_ecc_levels %{0 => :medium, 1 => :low, 2 => :high, 3 => :quartile}
+
+  # quirc reports the highest-valued data segment type as a bit flag, or 0
+  # when the code holds no data segment.
+  @decoded_data_types %{1 => :numeric, 2 => :alphanumeric, 4 => :byte, 8 => :kanji}
+
   # What each option accepts, for the message of an :invalid_option error.
   @expected_values %{
     ecc: "one of :low, :medium, :quartile or :high",
@@ -45,13 +59,22 @@ defmodule Image.QRCode do
   @typedoc "Error correction level."
   @type ecc :: :low | :medium | :quartile | :high
 
-  @typedoc "A successfully decoded QR code."
+  @typedoc """
+  The highest-valued data segment type in a decoded QR code, or `nil` when
+  the code holds no data segment.
+  """
+  @type data_type :: :numeric | :alphanumeric | :byte | :kanji | nil
+
+  @typedoc """
+  A successfully decoded QR code. `:ecc_level` uses the same atoms as the
+  `:ecc` option of `encode/2`.
+  """
   @type decoded :: %{
           payload: binary(),
           version: 1..40,
-          ecc_level: 0..3,
+          ecc_level: ecc(),
           mask: 0..7,
-          data_type: integer(),
+          data_type: data_type(),
           eci: non_neg_integer(),
           corners:
             {{integer(), integer()}, {integer(), integer()}, {integer(), integer()},
@@ -63,7 +86,9 @@ defmodule Image.QRCode do
 
   ### Arguments
 
-  * `text` is a `t:String.t/0` to encode. UTF-8 is encoded as a byte-mode segment.
+  * `text` is a `t:String.t/0` to encode. It is written as a single segment:
+    numeric mode when it holds only digits, alphanumeric mode when it holds
+    only characters from the QR alphanumeric set, and byte mode otherwise.
 
   ### Options
 
@@ -355,9 +380,17 @@ defmodule Image.QRCode do
 
   defp nif_decode(buffer, width, height) do
     case Nif.decode(buffer, width, height) do
-      {:ok, decoded} -> {:ok, decoded}
+      {:ok, decoded} -> {:ok, Enum.map(decoded, &decoded_to_atoms/1)}
       {:error, reason} -> {:error, nif_error(reason, :decode)}
     end
+  end
+
+  defp decoded_to_atoms(%{ecc_level: ecc_level, data_type: data_type} = decoded) do
+    %{
+      decoded
+      | ecc_level: Map.fetch!(@decoded_ecc_levels, ecc_level),
+        data_type: Map.get(@decoded_data_types, data_type)
+    }
   end
 
   defp nif_error(:alloc_failed, operation) do

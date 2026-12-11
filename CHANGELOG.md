@@ -1,12 +1,14 @@
 # Changelog
 
-## [0.2.0] — Unreleased
+## [v0.2.0] — 2026-12-11
 
 ### Breaking changes
 
 * `Image.QRCode.encode/2` and `Image.QRCode.decode/1` return `{:error, %Image.Error{}}` in place of bare atoms and tuples. Reasons are `:invalid_option` (with the `{option, value}` pair in `:value`), `:invalid_argument` and `:data_too_long` (formerly `:encode_failed`).
 
 * `image_qrcode` now depends on `image ~> 1.0`, which defines `Image.Error`. Unknown options, malformed option lists, non-string text and non-image input now return errors instead of being ignored or raising `FunctionClauseError`.
+
+* `Image.QRCode.decode/1` reports `:ecc_level` with the atoms of the `:ecc` option of `encode/2`, and `:data_type` as `:numeric`, `:alphanumeric`, `:byte` or `:kanji`. Both were quirc's raw integers, and its ECC order (M, L, H, Q) did not match `encode/2`.
 
 ### Added
 
@@ -16,9 +18,9 @@
 
 * The README and the v0.1.0 notes no longer claim Windows support, which was never built. Windows waits on a Windows build of `:vix`.
 
-## [0.1.0] 2026-05-02
+## [v0.1.0] — 2026-05-02
 
-### Initial release
+### Highlights
 
 * `Image.QRCode.encode/2` — encodes a string to a `Vix.Vips.Image.t/0` QR code with configurable error-correction level, version range, mask, scale and quiet-zone width.
 

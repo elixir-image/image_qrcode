@@ -1,7 +1,7 @@
 defmodule ImageQRCode.MixProject do
   use Mix.Project
 
-  @version "0.1.0"
+  @version "0.2.0"
   @source_url "https://github.com/elixir-image/image_qrcode"
 
   def project do
@@ -73,6 +73,7 @@ defmodule ImageQRCode.MixProject do
       licenses: ["Apache-2.0", "MIT", "ISC"],
       links: %{
         "GitHub" => @source_url,
+        "Readme" => "#{@source_url}/blob/v#{@version}/README.md",
         "Changelog" => "#{@source_url}/blob/v#{@version}/CHANGELOG.md",
         "nayuki/QR-Code-generator" => "https://github.com/nayuki/QR-Code-generator",
         "dlbeer/quirc" => "https://github.com/dlbeer/quirc"
@@ -89,13 +90,12 @@ defmodule ImageQRCode.MixProject do
         "c_src/quirc/decode.c",
         "c_src/quirc/identify.c",
         "c_src/quirc/version_db.c",
-        "c_src/quirc/LICENSE",
         "Makefile",
         "checksum.exs",
         "mix.exs",
         "README.md",
         "CHANGELOG.md",
-        "LICENSE",
+        "LICENSE*",
         "logo.jpg",
         ".formatter.exs"
       ]
@@ -111,7 +111,7 @@ defmodule ImageQRCode.MixProject do
       extras: [
         "README.md",
         "CHANGELOG.md",
-        "LICENSE"
+        "LICENSE.md"
       ],
       skip_undefined_reference_warnings_on: ["CHANGELOG.md"]
     ]

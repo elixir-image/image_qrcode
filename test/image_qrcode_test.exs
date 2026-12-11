@@ -144,6 +144,25 @@ defmodule Image.QRCodeTest do
       assert {:ok, []} = Image.QRCode.decode(blank)
     end
 
+    for ecc <- [:low, :medium, :quartile, :high] do
+      test "reports ecc_level #{inspect(ecc)} as encoded" do
+        ecc = unquote(ecc)
+        assert {:ok, image} = Image.QRCode.encode("HELLO", ecc: ecc, boost_ecc: false)
+        assert {:ok, [%{ecc_level: ^ecc}]} = Image.QRCode.decode(image)
+      end
+    end
+
+    test "reports the data type as an atom" do
+      for {payload, data_type} <- [
+            {"0123456789", :numeric},
+            {"HELLO WORLD", :alphanumeric},
+            {"hello, world", :byte}
+          ] do
+        assert {:ok, image} = Image.QRCode.encode(payload)
+        assert {:ok, [%{payload: ^payload, data_type: ^data_type}]} = Image.QRCode.decode(image)
+      end
+    end
+
     test "rejects a value that is not an image" do
       for value <- [nil, "image.png", :image, 1, %{}] do
         assert {:error,
